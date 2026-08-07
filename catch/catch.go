@@ -61,9 +61,10 @@ func (v *VideoInfo) updateDlAddr(proxy string) (err error) {
 		chromedp.Flag("hide-scrollbars", false),
 		chromedp.Flag("mute-audio", false),
 		chromedp.Flag("blink-settings", "imagesEnabled=false"),
-		chromedp.ProxyServer(proxy),
-		//chromedp.Flag("headless", false),
 		chromedp.UserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0"),
+	}
+	if proxy != "" {
+		options = append(options, chromedp.ProxyServer(proxy))
 	}
 	options = append(chromedp.DefaultExecAllocatorOptions[:], options...)
 
@@ -71,7 +72,8 @@ func (v *VideoInfo) updateDlAddr(proxy string) (err error) {
 	defer cancel()
 	ctx, cancel := chromedp.NewContext(allocCtx)
 	defer cancel()
-	ctx, _ = context.WithTimeout(ctx, time.Second*10)
+	ctx, timeoutCancel := context.WithTimeout(ctx, time.Second*25)
+	defer timeoutCancel()
 
 	htmlText := ""
 	fullUrl := "https://www.91porn.com/view_video.php?viewkey=" + v.ViewKey
@@ -96,27 +98,30 @@ func (v *VideoInfo) updateDlAddr(proxy string) (err error) {
 }
 
 func (v VideoInfo) Download(savePath string, numThread int, proxy string) (err error) {
+	_ = numThread
 
 	if len(v.DlAddr) > 0 {
-		//strCmd := fmt.Sprintf(" -p \"%s\" -t %d -w -o %s \"%s\"", proxy, numThread, savePath, v.DlAddr)
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute*5+time.Second*30)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, "curl", "-x", proxy, "-o", savePath, "-O", v.DlAddr)
-
-		//cmd := exec.Command("m3_dl", "-p", proxy, "-t", strconv.Itoa(numThread), "-w", "-o", savePath, v.DlAddr)
-		//fmt.Println(cmd)
+		args := []string{
+			"--fail", "--location", "--silent", "--show-error",
+			"--retry", "2", "--connect-timeout", "15", "--max-time", "330",
+		}
+		if proxy != "" {
+			args = append(args, "--proxy", proxy)
+		}
+		args = append(args, "--output", savePath, v.DlAddr)
+		cmd := exec.CommandContext(ctx, "curl", args...)
 		out, ierr := cmd.CombinedOutput()
 		if ierr != nil {
-			//fmt.Println(string(out))
-			_ = out
-			err = ierr
+			err = fmt.Errorf("download %q: %w: %s", v.Title, ierr, strings.TrimSpace(string(out)))
 			fmt.Println(v.Title, "download fail!")
 		} else {
 			fmt.Println(v.Title, "download success!")
 		}
 	} else {
 		fmt.Println(v.Title, "DlAddr not set!")
-		err = fmt.Errorf(v.Title, "DlAddr not set!")
+		err = fmt.Errorf("download address is not set for %q", v.Title)
 	}
 
 	return
@@ -207,9 +212,10 @@ func PageCrawlOne(dstUrl, proxyUrl string) (vi VideoInfo, err error) {
 		chromedp.Flag("hide-scrollbars", false),
 		chromedp.Flag("mute-audio", false),
 		chromedp.Flag("blink-settings", "imagesEnabled=true"),
-		chromedp.ProxyServer(proxyUrl),
-		//chromedp.Flag("headless", false),
 		chromedp.UserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0"),
+	}
+	if proxyUrl != "" {
+		options = append(options, chromedp.ProxyServer(proxyUrl))
 	}
 	options = append(chromedp.DefaultExecAllocatorOptions[:], options...)
 
@@ -217,7 +223,8 @@ func PageCrawlOne(dstUrl, proxyUrl string) (vi VideoInfo, err error) {
 	defer cancel()
 	ctx, cancel := chromedp.NewContext(allocCtx)
 	defer cancel()
-	ctx, _ = context.WithTimeout(ctx, time.Second*25)
+	ctx, timeoutCancel := context.WithTimeout(ctx, time.Second*25)
+	defer timeoutCancel()
 
 	sels := [...]string{"#player_one_html5_api > source", "#videodetails > h4", "#videodetails-content > div:nth-child(2) > span.title-yakov > a:nth-child(1) > span"}
 	htmlText := [len(sels)]string{}
@@ -249,9 +256,10 @@ func PageCrawl_chromedp(dstUrl, proxyUrl string) (viAll []*VideoInfo) {
 		chromedp.Flag("hide-scrollbars", false),
 		chromedp.Flag("mute-audio", false),
 		chromedp.Flag("blink-settings", "imagesEnabled=false"),
-		chromedp.ProxyServer(proxyUrl),
-		//chromedp.Flag("headless", false),
 		chromedp.UserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"),
+	}
+	if proxyUrl != "" {
+		options = append(options, chromedp.ProxyServer(proxyUrl))
 	}
 	options = append(chromedp.DefaultExecAllocatorOptions[:], options...)
 
@@ -259,7 +267,8 @@ func PageCrawl_chromedp(dstUrl, proxyUrl string) (viAll []*VideoInfo) {
 	defer cancel()
 	ctx, cancel := chromedp.NewContext(allocCtx)
 	defer cancel()
-	ctx, _ = context.WithTimeout(ctx, time.Second*25)
+	ctx, timeoutCancel := context.WithTimeout(ctx, time.Second*25)
+	defer timeoutCancel()
 
 	sel := "#wrapper"
 	htmlText := ""
@@ -397,6 +406,10 @@ func PageCrawl(dstUrl, proxyUrl string) (viAll []*VideoInfo) {
 	}
 
 	defer resp.Body.Close()
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		fmt.Printf("Crawl %s: unexpected HTTP status %s\n", dstUrl, resp.Status)
+		return
+	}
 
 	doc, err := goquery.NewDocumentFromReader(resp.Body)
 	if err != nil {
@@ -492,6 +505,11 @@ func OrgPageSave(dstUrl, proxyUrl, fileName string) {
 		fmt.Println(err)
 		return
 	}
+	defer resp.Body.Close()
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		fmt.Printf("Save %s: unexpected HTTP status %s\n", dstUrl, resp.Status)
+		return
+	}
 
 	file, err := os.Create(fileName)
 	if err != nil {
@@ -504,6 +522,9 @@ func OrgPageSave(dstUrl, proxyUrl, fileName string) {
 }
 
 func DownloadMany(viAll []*VideoInfo, numThread int, proxyUrl, savePath string) (failVi, succsVi []*VideoInfo) {
+	if numThread < 1 {
+		numThread = 1
+	}
 	ch := make(chan int, len(viAll))
 	chq := make(chan int, numThread)
 	fmt.Print("DownladMany:len([]*VideoInfo)=", len(viAll), "\n")
@@ -511,14 +532,16 @@ func DownloadMany(viAll []*VideoInfo, numThread int, proxyUrl, savePath string) 
 	for i, vi := range viAll {
 		go func(info *VideoInfo, cnt int) {
 			chq <- 1
-			info.updateDlAddr(proxyUrl)
-			savePath := filepath.Join(savePath, fmt.Sprintf("%s(%s)_%d.mp4", info.Title, info.Owner, cnt))
-			err := info.Download(savePath, 15, proxyUrl)
+			err := info.updateDlAddr(proxyUrl)
+			outputPath := filepath.Join(savePath, fmt.Sprintf("%s(%s)_%d.mp4", safeFilename(info.Title), safeFilename(info.Owner), cnt))
+			if err == nil {
+				err = info.Download(outputPath, 1, proxyUrl)
+			}
 			if err != nil {
 				mutex.Lock()
 				failVi = append(failVi, info)
 				mutex.Unlock()
-				os.Remove(savePath)
+				_ = os.Remove(outputPath)
 			} else {
 				mutex.Lock()
 				succsVi = append(succsVi, info)
@@ -528,11 +551,27 @@ func DownloadMany(viAll []*VideoInfo, numThread int, proxyUrl, savePath string) 
 			<-chq
 			ch <- 1
 		}(vi, i)
-		time.Sleep(time.Second * 3)
+		time.Sleep(time.Second)
 	}
 
 	for range viAll {
 		<-ch
 	}
 	return
+}
+
+func safeFilename(value string) string {
+	value = strings.TrimSpace(value)
+	value = strings.Map(func(char rune) rune {
+		switch char {
+		case '<', '>', ':', '"', '/', '\\', '|', '?', '*':
+			return '_'
+		default:
+			return char
+		}
+	}, value)
+	if value == "" {
+		return "untitled"
+	}
+	return value
 }

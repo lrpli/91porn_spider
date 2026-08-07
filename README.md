@@ -5,17 +5,18 @@
 不带参数运行程序时，进入日常爬取模式，固定每天8点爬取24小时内发布的30个评分最高的视频，评分由关键字、视频时长、作者分三项评分组成(score下的两个txt定义了关键词评分和作者评分，分数范围[-∞，100])。每周六9点会爬取本周评分最高的30个最热视频并把当周的视频整理到一个文件夹下。程序有去重机制不会重复下载同一个视频。
 
 #### 软件架构
-基于go1.15编写，依赖chrome浏览器、python下的m3_dl、pysocks。
+基于 Go 和 Chrome/Chromium 编写。下载使用系统 `curl`，不再依赖 Python、`m3_dl` 或 `pysocks`。
 
 
 #### 安装教程
 
-1.  安装chrome浏览器。
-2.  安装python、m3_dl、pysocks  
-    pip3 install m3_dl  
-    pip3 install pysocks
-3.  编译代码  
-    工程根目录下执行go build
+1.  安装 Go 1.26+、Chrome 或 Chromium、`curl`，以及 CGO 所需的 C/C++ 编译器。
+2.  按需修改 `proxyConfig.yaml`：保留空字符串表示直连，或添加可用的 `http://` / `socks5://` 代理。
+3.  编译代码：
+    ```bash
+    go mod download
+    go build -o spider91 .
+    ```
 
 
 #### 使用说明
@@ -31,13 +32,17 @@
 
 2. 示例  
    **单个视频爬取**  
-   ./spider91 -c -u "http://91porn.com/view_video.php?viewkey=8cd0148b3fe08d4a4c2f" -p "http://127.0.0.1:10808"  
+   ./spider91 -c -u "https://www.91porn.com/view_video.php?viewkey=8cd0148b3fe08d4a4c2f" -p "http://127.0.0.1:10808"
    **单页多个视频爬取**  
-   ./spider91 -c -u "http://91porn.com/v.php?category=rf&viewtype=basic&page=2" -p "http://127.0.0.1:10808"   
+   ./spider91 -c -u "https://www.91porn.com/v.php?category=rf&viewtype=basic&page=2" -p "http://127.0.0.1:10808"
    **爬取前3天评分前100的视频**  
    ./spider91 -now 3 -n 100
 
-3. 新增docker版本  
+3.  常见问题
+   - `exec: "google-chrome": executable file not found`：安装 Chrome/Chromium，或将其可执行文件加入 `PATH`。
+   - 下载失败时，程序会保留 `curl` 的错误内容；先确认代理是否可用，再检查页面是否仍能被 Chrome 打开。
+
+4. 新增docker版本
    https://hub.docker.com/repository/docker/templelv/spider91
 
    ```

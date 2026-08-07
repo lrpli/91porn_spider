@@ -24,6 +24,35 @@ type proxyInfo struct {
 	ProxyUrls []string `yaml:"ProxyUrls,flow"`
 }
 
+func loadProxyURLs() []string {
+	conf := new(proxyInfo)
+	var yamlFile []byte
+	var err error
+	for _, filename := range []string{"./save/proxyConfig.yaml", "proxyConfig.yaml"} {
+		yamlFile, err = ioutil.ReadFile(filename)
+		if err == nil {
+			break
+		}
+	}
+	if err != nil {
+		log.Printf("proxy config not found; using a direct connection: %v", err)
+		return []string{""}
+	}
+	if err := yaml.Unmarshal(yamlFile, conf); err != nil {
+		log.Printf("invalid proxy config; using a direct connection: %v", err)
+		return []string{""}
+	}
+
+	proxyURLs := make([]string, 0, len(conf.ProxyUrls))
+	for _, proxyURL := range conf.ProxyUrls {
+		proxyURLs = append(proxyURLs, strings.TrimSpace(proxyURL))
+	}
+	if len(proxyURLs) == 0 {
+		return []string{""}
+	}
+	return proxyURLs
+}
+
 func weeklyFunc(proxyUrls []string) func() {
 	proxyUrls = append([]string{}, proxyUrls...)
 	return func() {
@@ -37,7 +66,7 @@ func weeklyFunc(proxyUrls []string) func() {
 		for i := 1; i < 6; i++ {
 			var vis []*catch.VideoInfo
 			for _, pu := range proxyUrls {
-				vis = catch.PageCrawl_chromedp("http://91porn.com/v.php?category=rf&viewtype=basic&page="+strconv.Itoa(i), pu)
+				vis = catch.PageCrawl_chromedp("https://www.91porn.com/v.php?category=rf&viewtype=basic&page="+strconv.Itoa(i), pu)
 				if len(vis) > 0 {
 					break
 				}
@@ -155,7 +184,7 @@ func dailyFunc(proxyUrls []string) func() {
 		for i := 1; i < 50; i++ {
 			var vis []*catch.VideoInfo
 			for _, pu := range proxyUrls {
-				vis = catch.PageCrawl_chromedp("http://91porn.com/v.php?next=watch&page="+strconv.Itoa(i), pu)
+				vis = catch.PageCrawl_chromedp("https://www.91porn.com/v.php?next=watch&page="+strconv.Itoa(i), pu)
 				if len(vis) > 0 {
 					break
 				}
@@ -259,7 +288,7 @@ func nowFunc(days, count int, proxyUrls []string) func() {
 		for i := 1; i < days*20; i++ {
 			var vis []*catch.VideoInfo
 			for _, pu := range proxyUrls {
-				vis = catch.PageCrawl_chromedp("http://91porn.com/v.php?next=watch&page="+strconv.Itoa(i), pu)
+				vis = catch.PageCrawl_chromedp("https://www.91porn.com/v.php?next=watch&page="+strconv.Itoa(i), pu)
 				if len(vis) > 0 {
 					break
 				}
@@ -453,7 +482,7 @@ func main() {
 	week := false
 
 	flag.StringVar(&proxyUrl, "p", "", "proxy")
-	flag.StringVar(&pageUrl, "u", "http://91porn.com/index.php", "page to crawl")
+	flag.StringVar(&pageUrl, "u", "https://www.91porn.com/index.php", "page to crawl")
 	flag.StringVar(&savePath, "o", "./save", "path to output")
 	flag.IntVar(&threadNum, "t", 5, "threadcount")
 	flag.BoolVar(&cpage, "c", false, "crawl whole page")
@@ -464,18 +493,7 @@ func main() {
 
 	flag.Parse()
 
-	conf := new(proxyInfo)
-	yamlFile, err := ioutil.ReadFile("./save/proxyConfig.yaml")
-	if err != nil {
-		yamlFile, err = ioutil.ReadFile("proxyConfig.yaml")
-	}
-	err = yaml.Unmarshal(yamlFile, conf)
-	// err = yaml.Unmarshal(yamlFile, &resultMap)
-	if err != nil {
-		log.Println("can't get proxy config!!!")
-	}
-
-	proxyUrls := conf.ProxyUrls
+	proxyUrls := loadProxyURLs()
 
 	if cpage == true {
 		path, _ := filepath.Abs(savePath)
@@ -521,7 +539,7 @@ func main() {
 
 	path, _ := filepath.Abs("./save/")
 
-	_, err = os.Stat(path)
+	_, err := os.Stat(path)
 	if os.IsNotExist(err) {
 		if err = os.MkdirAll(path, os.ModePerm); err != nil {
 			log.Println("log path create failed!", err)
